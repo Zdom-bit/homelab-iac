@@ -1,0 +1,149 @@
+
+---
+- name: Check Kubernetes prerequisites
+  hosts: raspberry_pis
+  gather_facts: true
+  become: false
+
+  tasks:
+    # --------------------------------------------------
+    # HARDWARE
+    # --------------------------------------------------
+
+    - name: Verify control-plane hardware requirements
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['architecture'] == 'aarch64'
+          - (ansible_facts['memtotal_mb'] | int) >= 2048
+        fail_msg: "Control-plane hardware requirements not met."
+      when: (node_role | default('')) == 'control_plane'
+
+    # --------------------------------------------------
+    # SUDO
+    # --------------------------------------------------
+
+    - name: Check passwordless sudo
+      ansible.builtin.command:
+        cmd: sudo -n id -u
+      register: sudo_check
+      changed_when: false
+      failed_when: false
+
+    - name: Verify passwordless sudo
+      ansible.builtin.assert:
+        that:
+          - sudo_check.rc == 0
+          - sudo_check.stdout == '0'
+        fail_msg: "Passwordless sudo is not configured."
+        success_msg: "Passwordless sudo is working."
+
+    # --------------------------------------------------
+    # MEMORY CGROUPS
+    # --------------------------------------------------
+
+    - name: Check cgroup v2 controllers file
+      ansible.builtin.stat:
+        path: /sys/fs/cgroup/cgroup.controllers
+      register: cgroup_file
+
+    - name: Read available cgroup controllers
+      ansible.builtin.command:
+        cmd: cat /sys/fs/cgroup/cgroup.controllers
+      when: cgroup_file.stat.exists
+      register: controllers
+      changed_when: false
+
+    - name: Verify memory cgroup availability
+      ansible.builtin.assert:
+        that:
+          - cgroup_file.stat.exists
+          - "'memory' in (controllers.stdout | default('')).split()"
+        fail_msg: "Memory cgroup controller is unavailable."
+        success_msg: "Memory cgroup controller is available."
+
+    # --------------------------------------------------
+    # SWAP
+    # --------------------------------------------------
+
+    - name: Inspect active swap
+      ansible.builtin.command:
+        cmd: cat /proc/swaps
+      register: swap_status
+      changed_when: false
+
+    - name: Verify swap is disabled
+      ansible.builtin.assert:
+        that:
+          - (swap_status.stdout_lines | length) == 1
+        fail_msg: "Active swap detected."
+        success_msg: "Swap is disabled."
+
+    # --------------------------------------------------
+    # STORAGE AND BOOT INFORMATION
+    # --------------------------------------------------
+
+    - name: Inspect boot storage
+      ansible.builtin.command:
+        cmd: lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,MOUNTPOINTS,MODEL
+      register: disks
+      changed_when: false
+
+    - name: Inspect root filesystem
+      ansible.builtin.command:
+        cmd: findmnt -n -o SOURCE,FSTYPE,TARGET /
+      register: rootfs
+      changed_when: false
+
+    - name: Inspect kernel boot parameters
+      ansible.builtin.command:
+        cmd: cat /proc/cmdline
+      register: bootargs
+      changed_when: false
+
+    # --------------------------------------------------
+    # NETWORK
+    # --------------------------------------------------
+
+    - name: Verify IPv4 network configuration
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.get('default_ipv4', {}).get('address', '') | length > 0
+          - ansible_facts.get('default_ipv4', {}).get('gateway', '') | length > 0
+        fail_msg: "IPv4 address or default gateway is missing."
+
+    - name: Display network configuration
+      ansible.builtin.debug:
+        msg:
+          - "Interface: {{ ansible_facts['default_ipv4']['interface'] }}"
+          - "IPv4: {{ ansible_facts['default_ipv4']['address'] }}"
+          - "Gateway: {{ ansible_facts['default_ipv4']['gateway'] }}"
+
+    - name: Verify DNS resolution
+      ansible.builtin.command:
+        argv:
+          - getent
+          - ahostsv4
+          - debian.org
+      register: dns_check
+      changed_when: false
+
+    - name: Report DNS verification
+      ansible.builtin.debug:
+        msg: "External DNS resolution successful."
+
+    # --------------------------------------------------
+    # REPORT
+    # --------------------------------------------------
+
+    - name: Display system information
+      ansible.builtin.debug:
+        msg:
+          - "Hostname: {{ inventory_hostname }}"
+          - "OS: {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}"
+          - "Architecture: {{ ansible_facts['architecture'] }}"
+          - "RAM: {{ ansible_facts['memtotal_mb'] }} MB"
+          - "Root filesystem: {{ rootfs.stdout }}"
+          - "Disks: {{ disks.stdout_lines }}"
+          - "Kernel parameters: {{ bootargs.stdout }}"
+          - "Cgroup controllers: {{ controllers.stdout | default('N/A') }}"
+          - "Active swap devices: {{ (swap_status.stdout_lines | length) - 1 }}"

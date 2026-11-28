@@ -1,0 +1,95 @@
+
+---
+- name: Bootstrap Raspberry Pi nodes
+  hosts: raspberry_pis
+  become: true
+  gather_facts: true
+
+  tasks:
+    # --------------------------------------------------
+    # SUDO
+    # --------------------------------------------------
+
+    - name: Configure passwordless sudo for ops
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/90-ops-nopasswd
+        content: "ops ALL=(ALL:ALL) NOPASSWD: ALL\n"
+        owner: root
+        group: root
+        mode: '0440'
+        validate: '/usr/sbin/visudo -cf %s'
+      tags:
+        - sudoers
+
+    # --------------------------------------------------
+    # MEMORY CGROUPS
+    # --------------------------------------------------
+
+    - name: Backup original boot command line
+      ansible.builtin.copy:
+        src: /boot/firmware/cmdline.txt
+        dest: /var/backups/cmdline.txt.before-k3s
+        remote_src: true
+        force: false
+        owner: root
+        group: root
+        mode: '0600'
+      tags:
+        - cgroups
+
+    - name: Enable memory cgroups
+      ansible.builtin.replace:
+        path: /boot/firmware/cmdline.txt
+        regexp: '^(?!.*(?:^|\s)cgroup_memory=1(?:\s|$))([^\n]+)$'
+        replace: '\1 cgroup_memory=1'
+        backup: false
+      notify: Reboot Raspberry Pi
+      tags:
+        - cgroups
+
+    - name: Enable memory cgroup accounting
+      ansible.builtin.replace:
+        path: /boot/firmware/cmdline.txt
+        regexp: '^(?!.*(?:^|\s)cgroup_enable=memory(?:\s|$))([^\n]+)$'
+        replace: '\1 cgroup_enable=memory'
+        backup: false
+      notify: Reboot Raspberry Pi
+      tags:
+        - cgroups
+
+    # --------------------------------------------------
+    # SWAP
+    # --------------------------------------------------
+
+    - name: Ensure rpi-swap configuration directory exists
+      ansible.builtin.file:
+        path: /etc/rpi/swap.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      tags:
+        - swap
+
+    - name: Disable swap for Kubernetes nodes
+      ansible.builtin.copy:
+        dest: /etc/rpi/swap.conf.d/99-disable-swap.conf
+        content: |
+          [Main]
+          Mechanism=none
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Reboot Raspberry Pi
+      tags:
+        - swap
+
+  # ----------------------------------------------------
+  # HANDLERS
+  # ----------------------------------------------------
+
+  handlers:
+    - name: Reboot Raspberry Pi
+      ansible.builtin.reboot:
+        reboot_timeout: 300
+        test_command: whoami

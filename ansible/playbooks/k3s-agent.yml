@@ -1,0 +1,62 @@
+
+---
+- name: Install K3s worker nodes
+  hosts: raspberry_pis
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Configure K3s worker
+      when: (node_role | default('')) == 'worker'
+      block:
+
+        - name: Create K3s configuration directory
+          ansible.builtin.file:
+            path: /etc/rancher/k3s
+            state: directory
+            owner: root
+            group: root
+            mode: '0755'
+
+        - name: Retrieve agent token from control plane
+          ansible.builtin.slurp:
+            src: /var/lib/rancher/k3s/server/agent-token
+          delegate_to: lab-node-01
+          register: agent_token
+          no_log: true
+
+        - name: Configure K3s agent
+          ansible.builtin.copy:
+            dest: /etc/rancher/k3s/config.yaml
+            content: |
+              server: https://lab-node-01.home:6443
+              token: "{{ agent_token.content | b64decode | trim }}"
+            owner: root
+            group: root
+            mode: '0600'
+          register: agent_config
+          no_log: true
+
+        - name: Download official K3s installer
+          ansible.builtin.get_url:
+            url: https://get.k3s.io
+            dest: /usr/local/sbin/k3s-install.sh
+            owner: root
+            group: root
+            mode: '0755'
+            force: false
+
+        - name: Install K3s agent
+          ansible.builtin.command:
+            cmd: /bin/sh /usr/local/sbin/k3s-install.sh
+            creates: /etc/systemd/system/k3s-agent.service
+          environment:
+            INSTALL_K3S_EXEC: agent
+            INSTALL_K3S_VERSION: "v1.37.2+k3s1"
+          register: agent_install
+
+        - name: Ensure K3s agent service is running
+          ansible.builtin.systemd_service:
+            name: k3s-agent
+            enabled: true
+            state: "{{ 'restarted' if agent_config.changed and not agent_install.changed else 'started' }}"

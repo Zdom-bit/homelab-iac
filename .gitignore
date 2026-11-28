@@ -1,0 +1,7 @@
+# Do not commit credentials, keys, dynamically generated configs
+*.key
+*.pem
+*.kubeconfig
+*.secret
+vault-password*
+.env
