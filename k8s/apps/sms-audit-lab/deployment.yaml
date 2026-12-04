@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sms-audit-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sms-audit-lab
+  template:
+    metadata:
+      labels:
+        app: sms-audit-lab
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+          volumeMounts:
+            - name: web-content
+              mountPath: /usr/share/nginx/html
+              readOnly: true
+      volumes:
+        - name: web-content
+          configMap:
+            name: sms-audit-content
+            items:
+              - key: index.html
+                path: index.html
+              - key: style.css
+                path: style.css
+              - key: app.js
+                path: app.js
+              - key: messages.json
+                path: messages.json
+              - key: manifest.webmanifest
+                path: manifest.webmanifest
+              - key: sw.js
+                path: sw.js
+              - key: icon-192.png
+                path: icons/icon-192.png
+              - key: icon-512.png
+                path: icons/icon-512.png
+              - key: conversations.json
+                path: conversations.json

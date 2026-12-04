@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sms-audit-lab
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: sms-audit.apps.home
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sms-audit-lab
+                port:
+                  number: 80
