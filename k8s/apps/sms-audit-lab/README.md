@@ -7,8 +7,10 @@ SMS Backup & Restore XML, not the former test dataset.
 
 ## Run locally
 
+Start the preview from the repository root.
+
 ```sh
-cd /home/zdombit/personal/homelab-iac/k8s/apps/sms-audit-lab
+cd k8s/apps/sms-audit-lab
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
@@ -50,12 +52,11 @@ The server listens only on this computer's loopback interface.
 - The phone button explains that no real call can be placed and does not open
   another app.
 - Local changes are saved in this browser's localStorage, not sent anywhere.
-  Storage uses `sms-audit-lab.backup.<XML SHA-256>.correction-1`, so an imported backup opens
-  independently of the old test data. Previous storage keys are left untouched
-  but are not merged or displayed. Reloading the same backup preserves local
-  changes; importing a different XML starts from that backup's records.
-  The earlier storage key is preserved as a backup while the requested manual
-  message correction is applied once to a new key.
+  Storage uses `sms-audit-lab.backup.<XML SHA-256>.correction-1`. On first load
+  with the new key, the app can migrate saved conversations from the earlier
+  key for the same primary XML. It applies the manual message correction to
+  the migrated copy and preserves the earlier key. Reloading the same backup
+  preserves local changes. A different primary XML uses its own storage key.
   New source conversations and missing source messages are merged by stable ID
   into that backup's saved data once, preserving local messages and read counts.
   Drafts remain available while switching conversations, but are not saved
@@ -107,9 +108,12 @@ and `127.0.0.1` have separate storage and service worker registrations.
 
 If `conversations.json` is missing, the app displays a notice and uses the
 complete imported data in `messages.json`; the service worker still installs.
-If both files are present, they must describe the same backup. No deployment
-configuration is changed. Do not publish these private backup files through a
-hosted deployment. Offline mode requires HTTPS or localhost.
+If both files are present, they must describe the same backup. Offline mode
+requires HTTPS or localhost.
+
+The Kubernetes bundle requires both JSON files. Kustomize embeds them in a
+ConfigMap that Nginx serves as static assets. Use fictional data for
+deployments. [Kustomization](./kustomization.yaml) · [Deployment](./deployment.yaml)
 
 ## Import a backup
 
@@ -135,8 +139,8 @@ user-chosen, not a verified delivery time; it does not schedule a real message.
 The combined data has 977 messages in 17 conversations; `38656` contains the
 15 supplemental XML records followed by this addition.
 
-To regenerate both JSON files from an XML kept outside this publicly served
-directory:
+Keep the primary XML outside the served app directory. Run the importer and
+its tests from the app directory.
 
 ```sh
 python3 import_backup.py /path/to/your/sms-backup.xml
@@ -174,8 +178,8 @@ messages; reset restores the selected conversation's imported history.
 - [additional-messages.json](./additional-messages.json): user-supplied additions
   with stable IDs and time-zone-qualified timestamps. They are marked
   `simulated: true` and `transport: "manual"` in generated data. This file is
-  used at conversion time; no deployment or service worker asset changes are
-  needed beyond publishing the regenerated JSON and updated app/cache files.
+  used at conversion time. Regenerate both JSON files and bump the service
+  worker cache when additions change.
 - [test_import_backup.py](./test_import_backup.py): focused converter tests
   using fictional records, not private backup contents.
 - [manifest.webmanifest](./manifest.webmanifest): standalone app identity.
@@ -199,5 +203,6 @@ messages; reset restores the selected conversation's imported history.
 This is a UI sandbox, not an SMS client or security auditing tool. The
 user-provided messages and contact information are stored in plaintext in both
 JSON files, the offline cache, and potentially localStorage. None is encrypted.
-Keep the server on loopback; do not commit, publish, or deploy these data files.
+Treat the backup-derived files in the repository as private. Keep the preview
+on loopback and use fictional data in shared copies and any deployments.
 Clearing browser data does not delete the JSON files on disk.

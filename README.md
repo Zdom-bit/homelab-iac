@@ -11,10 +11,10 @@ The goal is to build a lightweight Kubernetes cluster for learning DevOps, infra
 | `lab-node-01` | Raspberry Pi 5 | K3s Control Plane | `192.168.1.183` |
 | `lab-node-02` | Raspberry Pi 4 | K3s Worker | `192.168.1.90` |
 
-- **OS:** Debian 13 (Trixie), ARM64
-- **K3s:** `v1.37.2+k3s1`
+- **Node setup:** Raspberry Pi OS Lite (64-bit)
+- **K3s install pin:** `v1.37.2+k3s1` in both install playbooks
 - **Network:** Freebox Pop + NETGEAR GS308E
-- **DNS:** `.home`
+- **DNS:** `.home` for nodes, `.apps.home` for Traefik app routes
 - **Management:** Ansible from a Linux VM
 - **NAS:** Separate Raspberry Pi 5, not managed by Kubernetes
 
@@ -32,13 +32,19 @@ homelab-iac/
 │   │   └── k3s-agent.yml
 │   └── scripts/
 │       └── check-node.sh
+├── k8s/
+│   ├── apps/                   # Per-app manifests and SMS PWA source
+│   └── infrastructure/traefik/  # Default TLSStore
+├── .github/agent/               # Agent guide
 ├── .gitignore
 └── README.md
 ```
 
+See the [agent guide](.github/agent/README.md) for source entry points and local checks.
+
 ## Deployment
 
-All commands run from the repository root.
+Run the Ansible commands from the repository root.
 
 ### 1. Configure a new Raspberry Pi
 
@@ -62,7 +68,7 @@ ansible-playbook -i ansible/inventory/hosts.yml \
   ansible/playbooks/preflight.yml --limit lab-node-02
 ```
 
-Bootstrap configures sudo, memory cgroups, and swap.
+Run bootstrap and preflight for each new node by setting `--limit` to its inventory name. Bootstrap configures sudo and may reboot the node after changing memory cgroups or swap settings.
 
 ### 3. Install K3s
 
@@ -80,7 +86,7 @@ ansible-playbook -i ansible/inventory/hosts.yml \
   ansible/playbooks/k3s-agent.yml --limit lab-node-02
 ```
 
-The worker retrieves its join token from the control plane through Ansible.
+The worker retrieves its join token from the control plane through Ansible. Both playbooks skip the installer when the corresponding systemd unit already exists. Changing the version pin alone does not upgrade an existing node.
 
 ### 4. Verify the cluster
 
@@ -92,6 +98,14 @@ sudo k3s kubectl get pods -A -o wide
 ```
 
 Both nodes should report `Ready`.
+
+### 5. Kubernetes workloads
+
+Apply workloads individually. The app inventory lists each hostname, namespace, and deployment dependency. [Kubernetes apps](.github/agent/README.md#kubernetes-apps)
+
+Traefik's default TLSStore points to `homelab-wildcard-tls`, a separately provisioned Secret in `kube-system` for the certificate and private key. [Traefik TLS](.github/agent/README.md#traefik-tls)
+
+The SMS PWA uses Kustomize to bundle the frontend and message history into a ConfigMap that Nginx serves. Use fictional message data for deployments. [SMS app guide](k8s/apps/sms-audit-lab/README.md)
 
 ## Roadmap
 
