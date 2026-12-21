@@ -115,6 +115,29 @@ The Kubernetes bundle requires both JSON files. Kustomize embeds them in a
 ConfigMap that Nginx serves as static assets. Use fictional data for
 deployments. [Kustomization](./kustomization.yaml) · [Deployment](./deployment.yaml)
 
+## Deploy with Kustomize
+
+Work in a separate copy of the app directory. Remove the private
+`supplemental-backup.xml` and `additional-messages.json` from that copy before
+running the importer with a fictional XML backup. Otherwise the importer
+includes those records too. Verify that **both** generated JSON files contain
+only fictional data and bump `CACHE_NAME` in [sw.js](./sw.js).
+
+Run these commands from the sanitized directory. Replace `demo` with an
+existing namespace in the target cluster.
+
+```sh
+kubectl kustomize . >/dev/null
+kubectl -n demo apply -k .
+kubectl -n demo rollout status deployment/sms-audit-lab
+kubectl -n demo get ingress sms-audit-lab
+```
+
+The [Kustomization](./kustomization.yaml) generates the ConfigMap referenced
+by the Nginx Deployment. Reapply with `-k` after changing assets. Check that
+`sms-audit.apps.home` resolves to Traefik and serves trusted HTTPS before
+testing installation and offline use. The manifests provide no access control.
+
 ## Import a backup
 
 The supplied XML remains the source of truth for imported history: 961
